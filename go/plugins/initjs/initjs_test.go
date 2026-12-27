@@ -81,6 +81,21 @@ func TestSetupTypoFailsApply(t *testing.T) {
 	}
 }
 
+func TestCaughtSetupErrorRemainsAString(t *testing.T) {
+	_, cm, err := apply(t, "", `
+try { bough.setup({typo: true}) } catch (e) {
+    bough.tool("caught", () => typeof e + ": " + e);
+}
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := cm.Run(`tools.caught()`)
+	if err != nil || !strings.HasPrefix(out, "string: ") || !strings.Contains(out, "typo") {
+		t.Fatalf("caught setup error = %q, %v", out, err)
+	}
+}
+
 func TestSetupTwicePerFileFails(t *testing.T) {
 	_, _, err := apply(t, "", `bough.setup({}); bough.setup({})`)
 	if err == nil || !strings.Contains(err.Error(), "twice") {

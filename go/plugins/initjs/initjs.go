@@ -18,9 +18,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/dop251/goja"
-
 	"github.com/andreylukin/bough/kernel"
+	"github.com/andreylukin/bough/plugins/codemode"
 	"github.com/andreylukin/bough/plugins/commands"
 	"github.com/andreylukin/bough/plugins/history"
 	"github.com/andreylukin/bough/plugins/llm"
@@ -31,8 +30,8 @@ const initTimeout = 30 * time.Second
 
 // vmHost is the slice of the codemode service this plugin needs.
 type vmHost interface {
-	WithVM(fn func(vm *goja.Runtime, tools *goja.Object) error) error
-	Call(fn goja.Callable, args ...any) (any, error)
+	WithVM(fn func(vm *codemode.VM, tools *codemode.Object) error) error
+	Call(fn codemode.Value, args ...any) (any, error)
 }
 
 // sessionInfo is the session row's seam: the session as a plain map.
@@ -56,101 +55,98 @@ func set(keys ...string) map[string]bool {
 type state struct {
 	theme     map[string]string
 	keymap    map[string]string
-	providers map[string]goja.Callable
+	providers map[string]codemode.Value
 	defProv   string
 	sysAppend string
-	cogFn     goja.Callable
-	projFn    goja.Callable
+	cogFn     codemode.Value
+	projFn    codemode.Value
 	toolNames []string
 	cmdNames  []string
 	setupUsed bool // reset per init file: setup is callable once per file
 	sealed    bool // set after init files run: config surface closes
 }
 
-// install defines the global `bough` object. Callbacks panic with a JS
-// value on misuse, which goja throws as a JS exception — so a typo
-// stops the init file and surfaces as an Apply error. cm is used to
-// call JS command fns later, under the VM mutex; reg is the "commands"
-// registry bough.command registers into.
-func install(vm *goja.Runtime, tools *goja.Object, st *state, cm vmHost, reg *commands.Registry, ctx *kernel.Context) {
-	throw := func(format string, a ...any) {
-		panic(vm.ToValue(fmt.Sprintf(format, a...)))
-	}
-	oneFn := func(what string) func(goja.FunctionCall) goja.Callable {
-		return func(call goja.FunctionCall) goja.Callable {
+// install defines the global `bough` object. Host callbacks return a
+// JS error on misuse, thrown as a JS exception — so a typo stops the
+// init file and surfaces as an Apply error. cm is used to call JS
+// command fns later, under the VM mutex; reg is the "commands" registry
+// bough.command registers into.
+func install(vm *codemode.VM, tools *codemode.Object, st *state, cm vmHost, reg *commands.Registry, ctx *kernel.Context) {
+	fail := func(format string, a ...any) error { return fmt.Errorf(format, a...) }
+	oneFn := func(what string) func([]codemode.Value) (codemode.Value, error) {
+		return func(args []codemode.Value) (codemode.Value, error) {
 			if st.sealed {
-				throw("%s: only available during init", what)
+				return vm.Undefined(), fail("%s: only available during init", what)
 			}
-			if len(call.Arguments) != 1 {
-				throw("%s: want one function argument", what)
+			if len(args) != 1 {
+				return vm.Undefined(), fail("%s: want one function argument", what)
 			}
-			fn, ok := goja.AssertFunction(call.Argument(0))
-			if !ok {
-				throw("%s: argument is not a function", what)
+			if !args[0].IsCallable() {
+				return vm.Undefined(), fail("%s: argument is not a function", what)
 			}
-			return fn
+			return args[0], nil
 		}
 	}
 
 	b := vm.NewObject()
-	b.Set("setup", func(call goja.FunctionCall) goja.Value {
+	_ = b.Set("setup", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
 		if st.sealed {
-			throw("bough.setup: only available during init")
+			return vm.Undefined(), fail("bough.setup: only available during init")
 		}
 		if st.setupUsed {
-			throw("bough.setup: called twice in one init file")
+			return vm.Undefined(), fail("bough.setup: called twice in one init file")
 		}
 		st.setupUsed = true
-		if len(call.Arguments) != 1 {
-			throw("bough.setup: want one object argument")
+		if len(args) != 1 {
+			return vm.Undefined(), fail("bough.setup: want one object argument")
 		}
-		m, ok := call.Argument(0).Export().(map[string]any)
+		m, ok := args[0].Export().(map[string]any)
 		if !ok {
-			throw("bough.setup: argument is not an object")
+			return vm.Undefined(), fail("bough.setup: argument is not an object")
 		}
 		if err := applySetup(st, m); err != nil {
-			throw("%s", err)
+			return vm.Undefined(), err
 		}
-		return goja.Undefined()
-	})
-	b.Set("tool", func(call goja.FunctionCall) goja.Value {
+		return vm.Undefined(), nil
+	}))
+	_ = b.Set("tool", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
 		// Deliberately allowed after init too: live tool registration
 		// from model code is the Cordis-flavored extension path.
-		if len(call.Arguments) != 2 {
-			throw("bough.tool: want (name, fn)")
+		if len(args) != 2 {
+			return vm.Undefined(), fail("bough.tool: want (name, fn)")
 		}
-		name, ok := call.Argument(0).Export().(string)
+		name, ok := args[0].Export().(string)
 		if !ok || name == "" {
-			throw("bough.tool: name is not a non-empty string")
+			return vm.Undefined(), fail("bough.tool: name is not a non-empty string")
 		}
-		if _, ok := goja.AssertFunction(call.Argument(1)); !ok {
-			throw("bough.tool: fn is not a function")
+		if !args[1].IsCallable() {
+			return vm.Undefined(), fail("bough.tool: fn is not a function")
 		}
-		tools.Set(name, call.Argument(1))
+		_ = tools.Set(name, args[1])
 		st.toolNames = append(st.toolNames, name)
-		return goja.Undefined()
-	})
-	b.Set("command", func(call goja.FunctionCall) goja.Value {
+		return vm.Undefined(), nil
+	}))
+	_ = b.Set("command", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
 		// Like bough.tool, deliberately allowed after init too: live
 		// command registration from model code is the extension path.
-		if len(call.Arguments) != 4 {
-			throw("bough.command: want (name, usage, summary, fn)")
+		if len(args) != 4 {
+			return vm.Undefined(), fail("bough.command: want (name, usage, summary, fn)")
 		}
-		name, ok := call.Argument(0).Export().(string)
+		name, ok := args[0].Export().(string)
 		if !ok || name == "" {
-			throw("bough.command: name is not a non-empty string")
+			return vm.Undefined(), fail("bough.command: name is not a non-empty string")
 		}
-		usage, ok := call.Argument(1).Export().(string)
+		usage, ok := args[1].Export().(string)
 		if !ok {
-			throw("bough.command: usage is not a string")
+			return vm.Undefined(), fail("bough.command: usage is not a string")
 		}
-		summary, ok := call.Argument(2).Export().(string)
+		summary, ok := args[2].Export().(string)
 		if !ok {
-			throw("bough.command: summary is not a string")
+			return vm.Undefined(), fail("bough.command: summary is not a string")
 		}
-		fn, ok := goja.AssertFunction(call.Argument(3))
-		if !ok {
-			throw("bough.command: fn is not a function")
+		fn := args[3]
+		if !fn.IsCallable() {
+			return vm.Undefined(), fail("bough.command: fn is not a function")
 		}
 		info := commands.CommandInfo{Name: name, Usage: usage, Summary: summary}
 		err := reg.Register(info, func(args string) (string, error) {
@@ -168,52 +164,59 @@ func install(vm *goja.Runtime, tools *goja.Object, st *state, cm vmHost, reg *co
 			return s, nil
 		})
 		if err != nil {
-			throw("bough.command: %s", err)
+			return vm.Undefined(), fail("bough.command: %s", err)
 		}
 		st.cmdNames = append(st.cmdNames, name)
-		return goja.Undefined()
-	})
-	b.Set("provider", func(call goja.FunctionCall) goja.Value {
+		return vm.Undefined(), nil
+	}))
+	_ = b.Set("provider", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
 		if st.sealed {
-			throw("bough.provider: only available during init")
+			return vm.Undefined(), fail("bough.provider: only available during init")
 		}
-		if len(call.Arguments) != 2 {
-			throw("bough.provider: want (name, fn)")
+		if len(args) != 2 {
+			return vm.Undefined(), fail("bough.provider: want (name, fn)")
 		}
-		name, ok := call.Argument(0).Export().(string)
+		name, ok := args[0].Export().(string)
 		if !ok || name == "" {
-			throw("bough.provider: name is not a non-empty string")
+			return vm.Undefined(), fail("bough.provider: name is not a non-empty string")
 		}
-		fn, ok := goja.AssertFunction(call.Argument(1))
-		if !ok {
-			throw("bough.provider: fn is not a function")
+		if !args[1].IsCallable() {
+			return vm.Undefined(), fail("bough.provider: fn is not a function")
 		}
-		st.providers[name] = fn
-		return goja.Undefined()
-	})
+		st.providers[name] = args[1]
+		return vm.Undefined(), nil
+	}))
 	takeCog := oneFn("bough.cognition")
-	b.Set("cognition", func(call goja.FunctionCall) goja.Value {
-		st.cogFn = takeCog(call)
-		return goja.Undefined()
-	})
-	b.Set("session", func(call goja.FunctionCall) goja.Value {
+	_ = b.Set("cognition", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
+		fn, err := takeCog(args)
+		if err != nil {
+			return vm.Undefined(), err
+		}
+		st.cogFn = fn
+		return vm.Undefined(), nil
+	}))
+	_ = b.Set("session", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
 		// Live, like bough.tool: a tool or command reads the session as
 		// it is when called, not as it was at init.
 		if ctx == nil {
-			throw("bough.session: no kernel")
+			return vm.Undefined(), fail("bough.session: no kernel")
 		}
 		svc, err := kernel.Get[sessionInfo](ctx, "session")
 		if err != nil {
-			throw("bough.session: no session row mounted")
+			return vm.Undefined(), fail("bough.session: no session row mounted")
 		}
-		return vm.ToValue(svc.Map())
-	})
+		return vm.FromGo(svc.Map()), nil
+	}))
 	takeProj := oneFn("bough.project")
-	b.Set("project", func(call goja.FunctionCall) goja.Value {
-		st.projFn = takeProj(call)
-		return goja.Undefined()
-	})
-	vm.Set("bough", b)
+	_ = b.Set("project", codemode.HostFunc(func(args []codemode.Value) (codemode.Value, error) {
+		fn, err := takeProj(args)
+		if err != nil {
+			return vm.Undefined(), err
+		}
+		st.projFn = fn
+		return vm.Undefined(), nil
+	}))
+	_ = vm.SetGlobal("bough", b)
 }
 
 // applySetup validates and merges one bough.setup({...}) object.
@@ -399,7 +402,7 @@ func validKeyName(s string) error {
 type jsProvider struct {
 	cm   vmHost
 	name string
-	fn   goja.Callable
+	fn   codemode.Value
 }
 
 func (p *jsProvider) Complete(ctx context.Context, system string, messages []llm.Message) (string, error) {
@@ -423,7 +426,7 @@ func (p *jsProvider) Complete(ctx context.Context, system string, messages []llm
 // contract has no error channel).
 type jsCognition struct {
 	cm vmHost
-	fn goja.Callable
+	fn codemode.Value
 }
 
 func (c *jsCognition) System(base string) string {
@@ -451,7 +454,7 @@ func (a appendCognition) System(base string) string { return base + "\n\n" + a.e
 // projection so the loop keeps working.
 type jsProjection struct {
 	cm vmHost
-	fn goja.Callable
+	fn codemode.Value
 }
 
 func (p *jsProjection) Project(entries []history.Entry) []llm.Message {
@@ -534,7 +537,7 @@ func mount(ctx *kernel.Context) error {
 	st := &state{
 		theme:     map[string]string{},
 		keymap:    map[string]string{},
-		providers: map[string]goja.Callable{},
+		providers: map[string]codemode.Value{},
 	}
 
 	var files []string
@@ -547,7 +550,7 @@ func mount(ctx *kernel.Context) error {
 		files = append(files, local)
 	}
 
-	err = cm.WithVM(func(vm *goja.Runtime, tools *goja.Object) error {
+	err = cm.WithVM(func(vm *codemode.VM, tools *codemode.Object) error {
 		install(vm, tools, st, cm, reg, ctx)
 		for _, path := range files {
 			body, err := os.ReadFile(path)
@@ -570,8 +573,8 @@ func mount(ctx *kernel.Context) error {
 	// commands so a remount (or removal of this row) leaves the shared
 	// VM and the commands registry clean.
 	ctx.Effect(func() {
-		_ = cm.WithVM(func(vm *goja.Runtime, tools *goja.Object) error {
-			_ = vm.GlobalObject().Delete("bough")
+		_ = cm.WithVM(func(vm *codemode.VM, tools *codemode.Object) error {
+			_ = vm.DeleteGlobal("bough")
 			for _, n := range st.toolNames {
 				_ = tools.Delete(n)
 			}
@@ -601,7 +604,7 @@ func mount(ctx *kernel.Context) error {
 		ctx.Provide("llm", &jsProvider{cm: cm, name: st.defProv, fn: fn})
 	}
 	switch {
-	case st.cogFn != nil:
+	case !st.cogFn.IsUndefined():
 		if st.sysAppend != "" {
 			fmt.Fprintln(os.Stderr, "init-js: WARNING: both bough.cognition and setup.system.append set; cognition wins, append ignored")
 		}
@@ -609,7 +612,7 @@ func mount(ctx *kernel.Context) error {
 	case st.sysAppend != "":
 		ctx.Provide("cognition", appendCognition{st.sysAppend})
 	}
-	if st.projFn != nil {
+	if !st.projFn.IsUndefined() {
 		ctx.Provide("projection", &jsProjection{cm: cm, fn: st.projFn})
 	}
 	return nil
@@ -639,7 +642,7 @@ func sameFile(files []string, path string) bool {
 }
 
 // runFile executes one init file under its own interrupt timeout.
-func runFile(vm *goja.Runtime, path, body string) error {
+func runFile(vm *codemode.VM, path, body string) error {
 	timer := time.AfterFunc(initTimeout, func() {
 		vm.Interrupt("init-js: timeout after " + initTimeout.String())
 	})
@@ -647,7 +650,7 @@ func runFile(vm *goja.Runtime, path, body string) error {
 		timer.Stop()
 		vm.ClearInterrupt()
 	}()
-	if _, err := vm.RunScript(path, body); err != nil {
+	if err := vm.EvalFile(path, body); err != nil {
 		return fmt.Errorf("init-js: %s: %w", path, err)
 	}
 	return nil

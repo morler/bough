@@ -29,7 +29,7 @@ import (
 	_ "github.com/andreylukin/bough/plugins/artifacts"
 	_ "github.com/andreylukin/bough/plugins/ask"
 	_ "github.com/andreylukin/bough/plugins/cmux"
-	_ "github.com/andreylukin/bough/plugins/codemode"
+	"github.com/andreylukin/bough/plugins/codemode"
 	_ "github.com/andreylukin/bough/plugins/commands"
 	_ "github.com/andreylukin/bough/plugins/connect"
 	_ "github.com/andreylukin/bough/plugins/contextmd"
@@ -61,7 +61,6 @@ import (
 	_ "github.com/andreylukin/bough/plugins/web"
 	_ "github.com/andreylukin/bough/plugins/wiki"
 	_ "github.com/andreylukin/bough/plugins/workers"
-	"github.com/dop251/goja"
 )
 
 // setFlags collects repeatable --set id.key=value overrides.
@@ -713,9 +712,9 @@ func watchConfig(ctx *kernel.Context, w *fsnotify.Watcher, src configSource, ov 
 				// output. The lock is per-goroutine reentrant, so Apply
 				// (run on this goroutine) takes it again.
 				if vm, err := kernel.Get[interface {
-					WithVM(func(*goja.Runtime, *goja.Object) error) error
+					WithVM(func(*codemode.VM, *codemode.Object) error) error
 				}](ctx, "codemode"); err == nil {
-					_ = vm.WithVM(func(*goja.Runtime, *goja.Object) error { remount(); return nil })
+					_ = vm.WithVM(func(*codemode.VM, *codemode.Object) error { remount(); return nil })
 				} else {
 					remount()
 				}

@@ -1,5 +1,7 @@
-// Package codemode provides the "codemode" service: a goja JS runtime
-// with a global "tools" object that plugins register Go functions into.
+// Package codemode provides the "codemode" service: a JS runtime with a
+// global "tools" object that plugins register Go functions into. The
+// engine is hidden behind the engine-independent VM/Object/Value handles
+// in this package so extension plugins never import the engine.
 package codemode
 
 import (
@@ -440,20 +442,215 @@ func (cm *CodeMode) RunHook(ctx context.Context, fileBody string, event map[stri
 	return m, nil
 }
 
-// WithVM runs fn with the VM and the shared tools object while holding
-// the VM mutex. For extension plugins (init-js) that define globals or
-// run whole scripts; fn must not retain the runtime past the call.
-func (cm *CodeMode) WithVM(fn func(vm *goja.Runtime, tools *goja.Object) error) error {
-	nested := cm.lock()
-	defer cm.unlock(nested)
-	return fn(cm.vm, cm.tools)
+// VM is the engine-independent handle extension plugins get inside
+// WithVM: it creates JS objects, installs globals, evaluates files and
+// interrupts running code. It wraps the CodeMode's runtime, so it stays
+// valid while the CodeMode lives, but it may only be used while the VM
+// mutex is held: inside WithVM, Run/RunCtx, or a host function called
+// from JavaScript. Values obtained from it or from host-function
+// arguments may be kept for later cm.Call calls.
+type VM struct {
+	rt *goja.Runtime
 }
 
-// Call invokes a stored JS function with args (converted by goja) under
-// the VM mutex and the standard interrupt timeout. The result is
-// Exported to Go inside the lock; a JS exception or interrupt is an
+// Object is a JS object handle belonging to a VM.
+type Object struct {
+	vm  *VM
+	obj *goja.Object
+}
+
+// Value is a JS value handle passed to host functions or returned by
+// Object.Get. The zero Value is undefined.
+type Value struct {
+	vm *VM
+	v  goja.Value
+}
+
+// HostFunc is a Go function callable from JS with engine-independent
+// arguments and return value. A returned error is thrown as a JS string,
+// as init scripts expect. Ordinary typed Go functions retain the engine's
+// argument conversion and Go error handling.
+type HostFunc func(args []Value) (Value, error)
+
+// NewObject creates a new plain JS object in the VM.
+func (vm *VM) NewObject() *Object {
+	return &Object{vm: vm, obj: vm.rt.NewObject()}
+}
+
+// Undefined is the JS undefined value.
+func (vm *VM) Undefined() Value {
+	return Value{vm: vm, v: goja.Undefined()}
+}
+
+// FromGo converts a Go value to a JS value.
+func (vm *VM) FromGo(v any) Value {
+	return Value{vm: vm, v: vm.rt.ToValue(v)}
+}
+
+// SetGlobal assigns the global variable name.
+func (vm *VM) SetGlobal(name string, v any) error {
+	raw, err := vm.raw(v)
+	if err != nil {
+		return err
+	}
+	return vm.rt.Set(name, raw)
+}
+
+// DeleteGlobal removes the global variable name.
+func (vm *VM) DeleteGlobal(name string) error {
+	return vm.rt.GlobalObject().Delete(name)
+}
+
+// EvalFile evaluates src as a classic script named name in the global
+// scope.
+func (vm *VM) EvalFile(name, src string) error {
+	_, err := vm.rt.RunScript(name, src)
+	return err
+}
+
+// Interrupt aborts the running script with reason v. It may be called
+// from another goroutine without holding the VM mutex.
+func (vm *VM) Interrupt(v any) {
+	vm.rt.Interrupt(v)
+}
+
+// ClearInterrupt clears a pending interrupt before the next run.
+func (vm *VM) ClearInterrupt() {
+	vm.rt.ClearInterrupt()
+}
+
+// raw converts an arbitrary Go value or codemode handle for the engine.
+func (vm *VM) raw(v any) (any, error) {
+	switch x := v.(type) {
+	case nil:
+		return nil, nil // engine null, as before
+	case Value:
+		if x.v == nil {
+			return goja.Undefined(), nil
+		}
+		if x.vm.rt != vm.rt {
+			return nil, errors.New("codemode: value belongs to another VM")
+		}
+		return x.v, nil
+	case *Object:
+		if x == nil || x.obj == nil {
+			return nil, nil
+		}
+		if x.vm.rt != vm.rt {
+			return nil, errors.New("codemode: object belongs to another VM")
+		}
+		return x.obj, nil
+	case HostFunc:
+		return vm.hostFunc(x), nil
+	default:
+		return v, nil
+	}
+}
+
+// hostFunc adapts a HostFunc to a native JS function.
+func (vm *VM) hostFunc(fn HostFunc) func(goja.FunctionCall) goja.Value {
+	return func(call goja.FunctionCall) goja.Value {
+		args := make([]Value, len(call.Arguments))
+		for i, a := range call.Arguments {
+			args[i] = Value{vm: vm, v: a}
+		}
+		out, err := fn(args)
+		if err != nil {
+			panic(vm.rt.ToValue(err.Error()))
+		}
+		if out.v == nil {
+			return goja.Undefined()
+		}
+		if out.vm.rt != vm.rt {
+			panic(vm.rt.NewTypeError("codemode: returned value belongs to another VM"))
+		}
+		return out.v
+	}
+}
+
+// Set assigns property name on the object. v may be a Value or *Object
+// from this VM, a HostFunc, a plain Go value (including a typed Go
+// function) converted by the engine, or nil for JS null.
+func (o *Object) Set(name string, v any) error {
+	if o == nil || o.obj == nil {
+		return errors.New("codemode: set on nil object")
+	}
+	raw, err := o.vm.raw(v)
+	if err != nil {
+		return err
+	}
+	return o.obj.Set(name, raw)
+}
+
+// Get returns property name of the object; a missing property is
+// undefined.
+func (o *Object) Get(name string) Value {
+	if o == nil || o.obj == nil {
+		return Value{}
+	}
+	return Value{vm: o.vm, v: o.obj.Get(name)}
+}
+
+// Delete removes property name from the object.
+func (o *Object) Delete(name string) error {
+	if o == nil || o.obj == nil {
+		return nil
+	}
+	return o.obj.Delete(name)
+}
+
+// Export converts the JS value to its Go representation.
+func (v Value) Export() any {
+	if v.v == nil {
+		return nil
+	}
+	return v.v.Export()
+}
+
+// IsUndefined reports whether the value is JS undefined (or the zero
+// Value).
+func (v Value) IsUndefined() bool {
+	return v.v == nil || goja.IsUndefined(v.v)
+}
+
+// IsCallable reports whether the value is a JS function.
+func (v Value) IsCallable() bool {
+	if v.v == nil {
+		return false
+	}
+	_, ok := goja.AssertFunction(v.v)
+	return ok
+}
+
+// Object returns the value as an object handle when it is a JS object.
+func (v Value) Object() (*Object, bool) {
+	if v.v == nil {
+		return nil, false
+	}
+	obj, ok := v.v.(*goja.Object)
+	if !ok || obj == nil {
+		return nil, false
+	}
+	return &Object{vm: v.vm, obj: obj}, true
+}
+
+// WithVM runs fn with the VM handle and the shared tools object while
+// holding the VM mutex. For extension plugins (init-js, mcp) that define
+// globals or run whole scripts. Stored handles may be used later under
+// the same VM lock, for example by Call.
+func (cm *CodeMode) WithVM(fn func(vm *VM, tools *Object) error) error {
+	nested := cm.lock()
+	defer cm.unlock(nested)
+	vm := &VM{rt: cm.vm}
+	return fn(vm, &Object{vm: vm, obj: cm.tools})
+}
+
+// Call invokes a stored JS function with args (converted to JS values)
+// under the VM mutex and the standard interrupt timeout. fn is a Value
+// obtained from a host-function argument (or from WithVM). The result is
+// exported to Go inside the lock; a JS exception or interrupt is an
 // error, never a panic.
-func (cm *CodeMode) Call(fn goja.Callable, args ...any) (out any, err error) {
+func (cm *CodeMode) Call(fn Value, args ...any) (out any, err error) {
 	nested := cm.lock()
 	defer cm.unlock(nested)
 	defer func() {
@@ -461,16 +658,32 @@ func (cm *CodeMode) Call(fn goja.Callable, args ...any) (out any, err error) {
 			out, err = nil, fmt.Errorf("codemode: call panic: %v", r)
 		}
 	}()
+	if fn.vm != nil && fn.vm.rt != cm.vm {
+		return nil, errors.New("codemode: call: function belongs to another VM")
+	}
+	call, ok := goja.AssertFunction(fn.v)
+	if !ok {
+		return nil, errors.New("codemode: call: not a JS function")
+	}
 	gargs := make([]goja.Value, len(args))
 	for i, a := range args {
 		gargs[i] = cm.vm.ToValue(a)
 	}
-	timer := time.AfterFunc(cm.timeout, func() {
-		cm.vm.Interrupt("codemode: call timeout after " + cm.timeout.String())
-	})
-	v, err := fn(goja.Undefined(), gargs...)
-	timer.Stop()
-	cm.vm.ClearInterrupt()
+	v, err := func() (goja.Value, error) {
+		done := make(chan struct{})
+		timer := time.AfterFunc(cm.timeout, func() {
+			cm.vm.Interrupt("codemode: call timeout after " + cm.timeout.String())
+			close(done)
+		})
+		defer func() {
+			// Do not let a late timer interrupt the next VM user.
+			if !timer.Stop() {
+				<-done
+			}
+			cm.vm.ClearInterrupt()
+		}()
+		return call(goja.Undefined(), gargs...)
+	}()
 	if err != nil {
 		return nil, err
 	}

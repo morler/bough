@@ -5,9 +5,59 @@ import (
 	"strings"
 	"testing"
 	"time"
-
-	"github.com/dop251/goja"
 )
+
+func TestWithVMStoresCallableForLater(t *testing.T) {
+	t.Parallel()
+	cm := New(5 * time.Second)
+	var fn Value
+	if err := cm.WithVM(func(vm *VM, tools *Object) error {
+		if err := tools.Set("save", HostFunc(func(args []Value) (Value, error) {
+			fn = args[0]
+			return Value{}, nil
+		})); err != nil {
+			return err
+		}
+		return vm.EvalFile("init.js", `tools.save(x => ({answer: x + 1}))`)
+	}); err != nil {
+		t.Fatal(err)
+	}
+	other := New(5 * time.Second)
+	if _, err := other.Call(fn, 41); err == nil || !strings.Contains(err.Error(), "another VM") {
+		t.Fatalf("foreign Call: %v", err)
+	}
+	if err := other.WithVM(func(_ *VM, tools *Object) error {
+		return tools.Set("foreign", fn)
+	}); err == nil || !strings.Contains(err.Error(), "another VM") {
+		t.Fatalf("foreign Set: %v", err)
+	}
+	out, err := cm.Call(fn, 41)
+	obj, ok := out.(map[string]any)
+	if err != nil || !ok || obj["answer"] != int64(42) {
+		t.Fatalf("Call = %#v, %v", out, err)
+	}
+}
+
+func TestCallTimeoutLeavesVMReusable(t *testing.T) {
+	t.Parallel()
+	cm := New(100 * time.Millisecond)
+	var hang, ready Value
+	if err := cm.WithVM(func(vm *VM, tools *Object) error {
+		if err := vm.EvalFile("init.js", `tools.hang = () => { for (;;) {} }; tools.ready = () => "ready"`); err != nil {
+			return err
+		}
+		hang, ready = tools.Get("hang"), tools.Get("ready")
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cm.Call(hang); err == nil || !strings.Contains(err.Error(), "call timeout") {
+		t.Fatalf("Call(hang): %v", err)
+	}
+	if out, err := cm.Call(ready); err != nil || out != "ready" {
+		t.Fatalf("Call(ready) = %v, %v", out, err)
+	}
+}
 
 func TestRunToolAndConsole(t *testing.T) {
 	cm := New(5 * time.Second)
@@ -393,7 +443,7 @@ func TestParkedRunFreesTheVM(t *testing.T) {
 	go func() {
 		cm.RegisterTool("old", nil)
 		cm.RegisterTool("fresh", func() (string, error) { return "fresh", nil })
-		registered <- cm.WithVM(func(vm *goja.Runtime, tools *goja.Object) error {
+		registered <- cm.WithVM(func(vm *VM, tools *Object) error {
 			return tools.Set("mark", "set")
 		})
 	}()

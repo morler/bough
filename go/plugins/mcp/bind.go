@@ -7,9 +7,8 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dop251/goja"
-
 	"github.com/andreylukin/bough/kernel"
+	"github.com/andreylukin/bough/plugins/codemode"
 )
 
 // Code mode's tools.mcp: search, describe and call as host functions,
@@ -31,7 +30,7 @@ func programmatic(cfg map[string]any) bool {
 
 // vmAccess is the slice of codemode bindCodeMode needs.
 type vmAccess interface {
-	WithVM(fn func(vm *goja.Runtime, tools *goja.Object) error) error
+	WithVM(fn func(vm *codemode.VM, tools *codemode.Object) error) error
 	RunContext() context.Context
 }
 
@@ -42,7 +41,7 @@ func bindCodeMode(ctx *kernel.Context, h *Host) {
 	if err != nil {
 		return // engine session: the trio serves it
 	}
-	_ = cm.WithVM(func(vm *goja.Runtime, tools *goja.Object) error {
+	_ = cm.WithVM(func(vm *codemode.VM, tools *codemode.Object) error {
 		mcp := vm.NewObject()
 		// Values cross into JS by their JSON names (value, ok, …), not Go
 		// field names: plain() round-trips them.
@@ -77,8 +76,8 @@ func bindCodeMode(ctx *kernel.Context, h *Host) {
 	})
 	h.mu.Lock()
 	h.onBind = func(server, tool string) {
-		_ = cm.WithVM(func(vm *goja.Runtime, tools *goja.Object) error {
-			mcp, ok := tools.Get("mcp").(*goja.Object)
+		_ = cm.WithVM(func(vm *codemode.VM, tools *codemode.Object) error {
+			mcp, ok := tools.Get("mcp").Object()
 			if !ok {
 				return nil
 			}
@@ -97,9 +96,9 @@ func bindCodeMode(ctx *kernel.Context, h *Host) {
 
 // addStub sets tools.mcp.<server>.<tool> (and the raw names as
 // properties, for a name that is not an identifier).
-func addStub(vm *goja.Runtime, mcp *goja.Object, cm vmAccess, h *Host, server, tool string) {
-	so, ok := mcp.Get(ident(server)).(*goja.Object)
-	if !ok || so == nil {
+func addStub(vm *codemode.VM, mcp *codemode.Object, cm vmAccess, h *Host, server, tool string) {
+	so, ok := mcp.Get(ident(server)).Object()
+	if !ok {
 		so = vm.NewObject()
 		_ = mcp.Set(ident(server), so)
 		if ident(server) != server {

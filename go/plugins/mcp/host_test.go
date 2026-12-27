@@ -132,6 +132,15 @@ console.log(JSON.stringify([g.value, hits[0].tool, d.signature, r.value.items.le
 	if strings.TrimSpace(out) != want {
 		t.Fatalf("got  %s\nwant %s", strings.TrimSpace(out), want)
 	}
+	// Typed host functions keep JS coercions and reject invalid maps before calling the server.
+	out, err = cm.Run(`
+var hits = tools.mcp.search({toString: () => "issue titles"}, "1");
+try { tools.mcp.gh.greet(42); } catch (e) { console.log(e instanceof TypeError); }
+hits[0].tool;
+`)
+	if err != nil || strings.TrimSpace(out) != "true\nissue-search" {
+		t.Fatalf("argument conversion = %q, %v", out, err)
+	}
 	// A server the host cannot reach is an exception, not an envelope.
 	h2 := newHost(map[string]ServerConfig{"down": {URL: "http://127.0.0.1:1"}}, catalog{})
 	defer h2.Close()
