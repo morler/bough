@@ -84,7 +84,7 @@ both replace the binary you are testing.
 | `go/e2e/`, `go/internal/` | headless and PTY suites, shared LLM stubs, the real-terminal suite |
 | `go/tests/web/` | Playwright specs against real `bough --web` processes |
 | `go/docs/` | plugin authoring, the init.js API, orbs, secrets, loops, background agents |
-| `.githooks/` | the pre-commit and commit-msg checks (`./.githooks/install`) |
+| `lefthook.yml`, `.githooks/` | Git hooks and installation (`./.githooks/install`) |
 
 ## Conventions this codebase follows
 
@@ -154,10 +154,10 @@ make something write it automatically, that is the wrong change.
 4. Commit subject: `scope: what changed`, lowercase-ish, 72 columns,
    no trailing period — `ui: fold thinking blocks in the transcript`.
 
-`./.githooks/install` points this checkout at
-[`.githooks/`](.githooks/), which checks 1 and 4 on every commit —
-gofmt on the staged blobs, `go vet`, a scan of added lines for provider
-keys, and the subject shape. `git commit --no-verify` skips them.
+`./.githooks/install` installs the hooks in [`lefthook.yml`](lefthook.yml).
+Commits check formatting, vet, added-line credentials, and the subject;
+pushes run the race suite. See the manual commands in
+[`.github/CONTRIBUTING.md`](.github/CONTRIBUTING.md#setup).
 
 ## Traps
 

@@ -1,0 +1,23 @@
+pre-commit:
+  commands:
+    staged:
+      run: ./.githooks/pre-commit
+    gofmt:
+      glob: "*.go"
+      run: |
+        unformatted=$(gofmt -l {staged_files}) || exit 1
+        [ -z "$unformatted" ] || { printf '%s\n' "$unformatted"; exit 1; }
+
+commit-msg:
+  commands:
+    subject:
+      run: ./.githooks/commit-msg {1}
+
+pre-push:
+  commands:
+    vet:
+      root: go/
+      run: go vet ./...
+    race:
+      root: go/
+      run: go test -race -parallel 4 ./...

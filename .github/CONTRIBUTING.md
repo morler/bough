@@ -27,17 +27,22 @@ go test -race ./...       # every layer that does not need a browser
 Go 1.27 or newer. The Playwright layer (`go/tests/web`) needs Node and a Chromium; see the
 Testing section of `go/README.md`.
 
-Install the hooks once per checkout:
+Install [Lefthook](https://lefthook.dev/) and run this once per checkout:
 
-```
+```sh
 ./.githooks/install
+lefthook check-install
 ```
 
-They run on every commit: `gofmt` over the staged content of staged `.go` files, `go vet`
-when the commit touches Go, a scan of added lines for provider keys, and the commit
-subject's shape. Together they are a couple of seconds — the test suite stays out of them
-on purpose, because a hook nobody waits for is a hook everybody disables.
-`git commit --no-verify` skips them when you need it to.
+Commits check Go formatting, run `go vet` when staged changes touch Go, scan added
+lines for provider keys, and validate the subject. Vet and the race suite run before push.
+Run the gates manually from the repository root before publishing, especially when
+using Jujutsu, which does not run Git commit hooks:
+
+```sh
+lefthook run pre-commit --all-files
+lefthook run pre-push --force
+```
 
 ## The bar for a pull request
 

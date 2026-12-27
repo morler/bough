@@ -118,6 +118,8 @@ Every session is an append-only log. `bough wiki install` has an agent compile t
 
 ## Develop
 
+Install [Lefthook](https://lefthook.dev/) first.
+
 ```sh
 ./.githooks/install
 cd go && go build ./cmd/bough

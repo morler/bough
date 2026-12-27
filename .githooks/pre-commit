@@ -9,7 +9,7 @@
 # The slow layers stay in CI: `go test -race ./...` is minutes, and a
 # hook nobody waits for is a hook everybody disables.
 #
-# Install:    git config core.hooksPath .githooks   (or ./.githooks/install)
+# Install:    ./.githooks/install
 # Skip once:  git commit --no-verify
 set -eu
 
@@ -62,10 +62,8 @@ fi
 # trip it. The hooks themselves are excluded so this pattern list does
 # not match its own source.
 keys='(sk-ant-[A-Za-z0-9_-]{24}|sk-or-v1-[A-Za-z0-9]{24}|sk-proj-[A-Za-z0-9_-]{24}|csk-[a-z0-9]{24}|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{30})'
-found=$(git diff --cached -U0 -- . ':(exclude).githooks' | grep -E "^\+.*$keys" || true)
-if [ -n "$found" ]; then
-	note "an added line looks like a live credential:"
-	printf '%s\n' "$found" | cut -c1-120 >&2
+if git diff --cached -U0 -- . ':(exclude).githooks' | grep -Eq "^\+.*$keys"; then
+	note "an added line looks like a live credential (value hidden)"
 	printf '  if it is a fixture, make it obviously fake; otherwise revoke it now.\n' >&2
 fi
 
