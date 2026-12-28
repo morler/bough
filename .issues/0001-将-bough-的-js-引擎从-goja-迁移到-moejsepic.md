@@ -1,7 +1,7 @@
 ---
 id: 1
 title: 将 bough 的 JS 引擎从 goja 迁移到 moejs（EPIC）
-status: open
+status: wontfix
 priority: high
 labels:
     - feature
@@ -16,8 +16,11 @@ relations:
         - 9
         - 10
         - 11
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -60,3 +63,10 @@ bough 的 code-mode 运行时目前绑定 goja。用户决定**直接替换为 m
 
 依赖引入(#10) + 接口收敛(#4) -> codemode 重写(#5) -> initjs(#6) / mcp(#7) / 错误展示(#8) -> 全量验证(#9) -> 文档(#11)。
 （原 #2 基线差分、#3 隔离 spike 已按用户决定关闭为 wontfix。）
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

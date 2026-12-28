@@ -1,7 +1,7 @@
 ---
 id: 7
 title: 重写 mcp 的 tools.mcp 绑定到 moejs 适配层
-status: open
+status: wontfix
 priority: medium
 labels:
     - feature
@@ -12,8 +12,11 @@ relations:
         - 1
     depends-on:
         - 5
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -34,3 +37,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ## 验收
 
 - `go test -race ./plugins/mcp` 通过；`tools.mcp.*` 调用与 stub 热更新在 code-mode 中可用。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

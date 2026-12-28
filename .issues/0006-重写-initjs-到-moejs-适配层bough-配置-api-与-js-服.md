@@ -1,7 +1,7 @@
 ---
 id: 6
 title: 重写 initjs 到 moejs 适配层（bough.* 配置 API 与 JS 服务回调）
-status: open
+status: wontfix
 priority: high
 labels:
     - feature
@@ -12,8 +12,11 @@ relations:
         - 1
     depends-on:
         - 5
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -36,3 +39,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 
 - `go test -race ./plugins/initjs ./plugins/loop` 及 init.js 相关 e2e/teatest 通过。
 - 语法错误提示包含 `init.js` 与位置；setup/tool/command/provider/session/project 行为与现有一致。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

@@ -1,7 +1,7 @@
 ---
 id: 5
 title: 在 moejs 上重写 codemode 运行时（VM/工具/中断/Promise/展示）
-status: open
+status: wontfix
 priority: high
 labels:
     - feature
@@ -15,8 +15,11 @@ relations:
         - 9
     depends-on:
         - 4
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -41,3 +44,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 - `go test -race -parallel 4 ./plugins/codemode ./plugins/loop ./plugins/workers ./plugins/ask ./plugins/tools ./plugins/hooks` 通过。
 - 无限循环超时/取消、Park 期间注册工具、坏参数、host panic、Promise rejection、nodeHint、深递归等行为正确。
 - `go vet ./...` 干净。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

@@ -1,7 +1,7 @@
 ---
 id: 10
 title: 引入 moejs 依赖并完成许可证/构建合规
-status: open
+status: wontfix
 priority: medium
 labels:
     - feature
@@ -10,8 +10,11 @@ relations:
     blocks:
         - 1
         - 9
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -33,3 +36,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ## 验收
 
 - `go mod tidy` 后干净；许可证通知含 moejs 及其 THIRD_PARTY_NOTICES 摘要；交叉编译/CI 构建配置无遗漏。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

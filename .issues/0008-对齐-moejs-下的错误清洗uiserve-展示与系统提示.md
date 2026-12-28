@@ -1,7 +1,7 @@
 ---
 id: 8
 title: 对齐 moejs 下的错误清洗、UI/serve 展示与系统提示
-status: open
+status: wontfix
 priority: medium
 labels:
     - feature
@@ -13,8 +13,11 @@ relations:
         - 11
     depends-on:
         - 5
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -37,3 +40,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ## 验收
 
 - 相关单测与 teatest/golden 通过；无残留 goja 专属错误格式被误删或泄漏。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。

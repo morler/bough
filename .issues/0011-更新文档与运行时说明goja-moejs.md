@@ -1,7 +1,7 @@
 ---
 id: 11
 title: 更新文档与运行时说明（goja -> moejs）
-status: open
+status: wontfix
 priority: low
 labels:
     - docs
@@ -12,8 +12,11 @@ relations:
     depends-on:
         - 9
         - 8
+    related-to:
+        - 13
 created: "2026-12-27"
-updated: "2026-12-27"
+updated: "2026-12-28"
+closed: "2026-12-28"
 change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ---
 
@@ -35,3 +38,10 @@ change: lwmwtnrvllrpsqowysppkoxzwnxkxntp
 ## 验收
 
 - 文档中不再把 goja 作为当前运行时；约束与实现一致；`rg -n goja` 仅剩历史/第三方通知允许项。
+
+## Closed
+引擎选型已改为 go-quickjs，计划见 #13；本 issue 对应 moejs 迁移方案，整体放弃。
+
+## Note 2026-12-28
+
+已由 #13（goja -> go-quickjs）取代。
