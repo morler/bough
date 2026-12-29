@@ -104,7 +104,8 @@ func Load(home string) ([]Plugin, error) {
 			out = append(out, p)
 		}
 	}
-	sort.Slice(out, func(i, j int) bool {
+	// Preserve manifest order for equal ID/InstallPath keys so repeated polls keep the same ETag.
+	sort.SliceStable(out, func(i, j int) bool {
 		if out[i].ID != out[j].ID {
 			return out[i].ID < out[j].ID
 		}
