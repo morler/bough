@@ -1,7 +1,7 @@
 ---
 id: 14
 title: 引入 go-quickjs 依赖并完成许可证与构建合规
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -12,7 +12,9 @@ relations:
         - 15
         - 18
 created: "2026-12-28"
-updated: "2026-12-28"
+updated: "2026-12-30"
+closed: "2026-12-30"
+change: zxmlotmwxmyoxmvrzryovxolyxkrtvkk
 ---
 
 ## 目标
@@ -30,3 +32,7 @@ updated: "2026-12-28"
 ## 验收
 
 - `go mod tidy` 后干净；`CGO_ENABLED=0 GOOS=... go build ./cmd/bough` 六目标通过；`go vet ./...` 干净；THIRD_PARTY_NOTICES 覆盖新增依赖。
+
+## Note 2026-12-29
+
+固定 go-quickjs v0.50.1；在 codemode 的冒烟测试中加载默认解释器和 Intl 数据，现有 goja 仍供正式运行时使用，留待 #15 实际切换后移除。已补上游 LICENSE/NOTICE；tidy、模块验证、vet、codemode race，以及 CLI 和 QuickJS 测试二进制的六目标纯 Go 交叉编译通过。全仓 race 的 UI 剪贴板和 serve ETag 失败均在原始 HEAD 复现；TERM=xterm-256color 时 UI 通过，serve 仍失败。
