@@ -258,13 +258,12 @@ nothing happens, and you are asked again. You have no JSON tool-calling
 interface here: a reply like {"cmd": "ls"} or {"name": …, "arguments":
 …} calls nothing. The fenced program IS the tool call.
 
-The runtime is JavaScript but it is NOT Node: no require, no import, no
-fs, no fetch, no process, no Buffer, no npm. Everything you can reach
-is tools.* and console.log. It is also synchronous: there is no event
-loop, and async, await and Promise are SYNTAX ERRORS that kill the
-whole block. Every tool
-returns its value directly — write tools.bash("ls"), not await. To do
-several things, call them one after another or map over a list.
+This is JavaScript, not Node: no require, import, fs, fetch, process,
+Buffer, or npm. Tools return their values synchronously, so write
+tools.bash("ls"), not await tools.bash("ls"). Top-level await is a
+SyntaxError. Async functions and Promises work, but there is no host
+event loop, timers, or async I/O. Call tools one after another or map
+over a list; async functions do not make tool calls concurrent.
 
 Prefer ONE code block per reply. Nothing runs while you are writing:
 the blocks of a reply run only after the reply ENDS, in order, and ALL

@@ -230,18 +230,15 @@ func TestBlocksDoNotLeakDeclarations(t *testing.T) {
 	}
 }
 
-func TestToolErrorStripsNativeFrame(t *testing.T) {
+func TestToolErrorKeepsHostMarker(t *testing.T) {
 	cm := New(5 * time.Second)
 	cm.RegisterTool("boom", func() (string, error) { return "", &testErr{} })
 	_, err := cm.Run(`tools.boom()`)
 	if err == nil {
 		t.Fatal("want error")
 	}
-	if strings.Contains(err.Error(), "(native)") {
-		t.Errorf("native frame leaked: %q", err.Error())
-	}
-	if !strings.Contains(err.Error(), "kaboom") {
-		t.Errorf("message lost: %q", err.Error())
+	if err.Error() != "GoError: kaboom" {
+		t.Errorf("tool error = %q", err.Error())
 	}
 }
 
@@ -276,8 +273,7 @@ func TestRunContextFollowsTheRun(t *testing.T) {
 	}
 }
 
-// A syntax error points at the line it failed on: goja reports only
-// "Line L:C", which leaves the author guessing.
+// The location alone leaves the author guessing; include the offending line.
 func TestSyntaxErrorShowsTheOffendingLine(t *testing.T) {
 	cm := New(time.Second)
 	_, err := cm.Run("var a = 1\nvar b = 2\nconsole.log(a b c)\n")

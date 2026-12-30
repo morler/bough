@@ -333,7 +333,14 @@ func TestChildModelAndFailReason(t *testing.T) {
 
 func TestFailReason(t *testing.T) {
 	for in, want := range map[string]string{
-		"GoError: llm-anthropic: 401 Unauthorized\nbody":    "llm-anthropic: 401 Unauthorized",
+		"GoError: llm-anthropic: 401 Unauthorized\nbody": "llm-anthropic: 401 Unauthorized",
+		// codemode still synthesizes "GoError: " for Go-tool errors, and
+		// the loop prefixes a failed block with "error: ".
+		"error: GoError: bash: exit status 1":                "bash: exit status 1",
+		"error: GoError: SyntaxError: unexpected punctuator": "SyntaxError: unexpected punctuator",
+		// quickjs errors pass through untouched.
+		"ReferenceError: require is not defined":            "ReferenceError: require is not defined",
+		"RangeError: maximum call stack size exceeded":      "RangeError: maximum call stack size exceeded",
 		"read /private/tmp/claude-501/x/y.go: no such file": "read y.go: no such file",
 		"  \n": "",
 	} {

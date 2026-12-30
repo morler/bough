@@ -22,8 +22,8 @@ const RunJSName = "run_js"
 func (cm *CodeMode) nativeRunJS() agenttools.Tool {
 	return agenttools.Tool{
 		Name: RunJSName,
-		Description: "Run a JavaScript program in bough's code-mode VM, where every tools.* function (tools.bash, tools.view, …) is an ordinary synchronous call. " +
-			"What it prints with console.log, and its last expression, come back. Use it to chain several steps whose intermediate output you do not need to read. No async/await, no Node APIs; globals persist between runs.",
+		Description: "Run a JavaScript program in bough's code-mode VM, where every tools.* function (tools.bash, tools.view, …) is an ordinary synchronous call: tools return their values directly, with no await needed. " +
+			"What it prints with console.log, and its last expression, come back. Use it to chain several steps whose intermediate output you do not need to read. Top-level await is a SyntaxError. Async functions and Promises work, but there is no host event loop, timers, async I/O, or Node API. Globals persist between runs.",
 		Schema: agenttools.Object([]string{"code"}, map[string]any{
 			"code": agenttools.Prop("string", "the program"),
 		}),

@@ -60,6 +60,23 @@ func TestNativeRunJS(t *testing.T) {
 	}
 }
 
+// The run_js description must state the async boundary accurately:
+// top-level await is a SyntaxError, but async functions and Promise
+// exist; tools are synchronous and there is no event loop or async I/O.
+// Pure description check: no VM run.
+func TestNativeRunJSDescriptionAsyncBoundary(t *testing.T) {
+	t.Parallel()
+	_, tl := mountRunJS(t)
+	for _, want := range []string{"synchronous", "Top-level await", "SyntaxError", "Async functions and Promises work", "no host"} {
+		if !strings.Contains(tl.Description, want) {
+			t.Fatalf("run_js description lacks %q:\n%s", want, tl.Description)
+		}
+	}
+	if strings.Contains(tl.Description, "No async/await") {
+		t.Fatal("run_js description must not claim async/await are unavailable")
+	}
+}
+
 // Cancelling the call interrupts the block, as Esc interrupts the loop's.
 func TestNativeRunJSCancel(t *testing.T) {
 	t.Parallel()

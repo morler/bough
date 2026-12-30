@@ -492,16 +492,49 @@ func TestBinaryResultPlaceholder(t *testing.T) {
 	}
 }
 
-func TestErrorNativeSuffixStripped(t *testing.T) {
+func TestQuickJSErrorRenders(t *testing.T) {
 	t.Parallel()
 	d := defaultDrv(t)
-	d.event("error", "readFile: open x: no such file or directory at github.com/andreylukin/bough/plugins/codemode.(*rt).readFile-fm (native)")
+	d.event("error", "SyntaxError: unexpected token (line 2, column 11)\n  const b = ;\n            ^")
+	d.press(keyTab())
+	d.press(keyEnter())
 	p := d.plain()
-	if strings.Contains(p, "(native)") || strings.Contains(p, "github.com/andreylukin") {
-		t.Errorf("goja stack suffix should be stripped:\n%s", p)
+	for _, want := range []string{"SyntaxError: unexpected token (line 2, column 11)", "const b = ;", "^"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("error render lacks %q:\n%s", want, p)
+		}
 	}
-	if !strings.Contains(p, "✗ readFile: open x: no such file or directory") {
-		t.Errorf("error text lost:\n%s", p)
+}
+
+// GoError: still arrives from codemode for Go-tool errors and from
+// persisted goja-era entries. It is stripped at the start of a line
+// (behind the loop's "error: " too), but a "GoError:" inside a
+// legitimate message is left alone.
+func TestErrorGoErrorPrefixStripped(t *testing.T) {
+	t.Parallel()
+	for _, in := range []string{
+		"GoError: bash: exit status 1",
+		"error: GoError: bash: exit status 1",
+		"error: GoError: SyntaxError: unexpected punctuator",
+	} {
+		if got := errorText(in); strings.Contains(got, "GoError:") {
+			t.Errorf("errorText(%q) = %q, want no GoError: wrapper", in, got)
+		}
+	}
+	if got := errorText("error: GoError: bash: exit status 1"); got != "error: bash: exit status 1" {
+		t.Errorf("errorText = %q, want %q", got, "error: bash: exit status 1")
+	}
+	if got := errorText("GoError: "); got != "" {
+		t.Errorf("errorText(%q) = %q, want empty", "GoError: ", got)
+	}
+	if got := errorText("my GoError: message"); got != "my GoError: message" {
+		t.Errorf("errorText swallowed a legitimate GoError: text: %q", got)
+	}
+	if got := errorText("ReferenceError: require is not defined"); got != "ReferenceError: require is not defined" {
+		t.Errorf("errorText changed a quickjs error: %q", got)
+	}
+	if got := errorText("RangeError: maximum call stack size exceeded"); got != "RangeError: maximum call stack size exceeded" {
+		t.Errorf("errorText changed a quickjs error: %q", got)
 	}
 }
 

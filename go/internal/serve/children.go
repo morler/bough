@@ -684,14 +684,18 @@ func failText(word string, t turnEnd) string {
 
 var tempPath = regexp.MustCompile(`(?:/private)?/(?:tmp|var/folders)/\S*/`)
 
-// failReason is an error's first non-blank line without goja's
-// "GoError: " prefix or temp directories (noise, and long).
+// failReason leaves out the loop's error label, the Go-tool wrapper,
+// and temporary directories from the first non-blank error line.
 func failReason(text string) string {
 	for _, l := range strings.Split(text, "\n") {
-		l = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(l), "GoError: "))
-		if l != "" {
-			return tempPath.ReplaceAllString(l, "")
+		l = strings.TrimSpace(l)
+		l = strings.TrimPrefix(l, "error: ")
+		l = strings.TrimPrefix(l, "GoError: ")
+		l = strings.TrimSpace(l)
+		if l == "" {
+			continue
 		}
+		return tempPath.ReplaceAllString(l, "")
 	}
 	return ""
 }

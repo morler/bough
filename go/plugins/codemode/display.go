@@ -6,13 +6,11 @@ import (
 	"fmt"
 	"math"
 	"regexp"
-	"strconv"
 	"strings"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/go-quickjs/go-quickjs"
 )
-
-var nativeFrame = regexp.MustCompile(" at github\\.com/andreylukin/bough/\\S+ \\(native\\)")
 
 var nodeGlobals = map[string]string{
 	"require": "there are no modules here — use tools.bash, tools.view, tools.write, tools.patch",
@@ -24,11 +22,12 @@ var nodeGlobals = map[string]string{
 }
 
 func nodeHint(msg string) string {
-	name, _, ok := strings.Cut(msg, " is not defined")
+	name, ok := strings.CutPrefix(msg, "ReferenceError: ")
 	if !ok {
 		return ""
 	}
-	if hint, node := nodeGlobals[strings.TrimSpace(strings.TrimPrefix(name, "ReferenceError:"))]; node {
+	name, ok = strings.CutSuffix(name, " is not defined")
+	if hint, found := nodeGlobals[name]; ok && found {
 		return " — this is not Node: " + hint
 	}
 	return ""
@@ -38,82 +37,55 @@ func cleanErr(err error) error {
 	if err == nil {
 		return nil
 	}
-	msg := nativeFrame.ReplaceAllString(err.Error(), "")
-	// goja labelled an error returned by a Go tool as GoError. The UI
-	// removes that wrapper before formatting bash failures; a JavaScript
-	// Error must keep its ordinary Error prefix instead. QuickJS retains
-	// the original Go error as the exception's unwrap cause, which lets us
-	// make the same distinction without guessing from the message text.
+	msg := err.Error()
+	// Keep the Go-tool marker used by the transcript, without applying it
+	// to errors that JavaScript created itself.
 	var jsErr *quickjs.Error
 	if errors.As(err, &jsErr) && jsErr.Unwrap() != nil {
-		msg = "GoError: " + strings.TrimPrefix(msg, "Error: ")
+		return errors.New("GoError: " + strings.TrimPrefix(msg, "Error: "))
 	}
-	msg += nodeHint(msg)
-	if msg != err.Error() {
-		return errors.New(msg)
+	if hint := nodeHint(msg); hint != "" {
+		return errors.New(msg + hint)
 	}
 	return err
 }
 
-var (
-	quickjsLineColumn   = regexp.MustCompile("\\(line ([0-9]+), column ([0-9]+)\\)")
-	quickjsFilePosition = regexp.MustCompile("\\([^()\\n]*:([0-9]+):([0-9]+)\\)")
-	toolCallPattern     = regexp.MustCompile("tools\\.([A-Za-z_$][A-Za-z0-9_$]*)")
-)
-
-func sourcePosition(err error) (line, column int, ok bool) {
-	var syntax *quickjs.SyntaxError
-	if errors.As(err, &syntax) {
-		_, line, column = syntax.Position()
-		if line > 0 {
-			return line, column, true
-		}
-	}
-	msg := err.Error()
-	if !strings.Contains(msg, "SyntaxError") {
-		return 0, 0, false
-	}
-	for _, pattern := range []*regexp.Regexp{quickjsLineColumn, quickjsFilePosition} {
-		if match := pattern.FindStringSubmatch(msg); len(match) == 3 {
-			line, _ = strconv.Atoi(match[1])
-			column, _ = strconv.Atoi(match[2])
-			return line, column, true
-		}
-	}
-	return 0, 0, false
-}
+var toolCallPattern = regexp.MustCompile("tools\\.([A-Za-z_$][A-Za-z0-9_$]*)")
 
 func withSource(code string, err error) error {
-	if err == nil {
-		return nil
+	var syntax *quickjs.SyntaxError
+	if !errors.As(err, &syntax) {
+		return err
 	}
-	msg := err.Error()
-	if strings.Contains(msg, "undefined is not a function") {
-		matches := toolCallPattern.FindAllStringSubmatch(code, -1)
-		if len(matches) > 0 {
-			msg = "TypeError: tools." + matches[len(matches)-1][1] + " is not a function"
-		}
-	}
-	line, column, ok := sourcePosition(err)
-	if !ok {
-		if msg != err.Error() {
-			return errors.New(msg)
-		}
-		return cleanErr(err)
-	}
+	_, line, column := syntax.Position()
+	msg := strings.TrimPrefix(syntax.Error(), "quickjs: ")
+	// JavaScript counts CR, LF, CRLF, and Unicode line separators as newlines.
+	code = strings.NewReplacer("\r\n", "\n", "\r", "\n", "\u2028", "\n", "\u2029", "\n").Replace(code)
 	lines := strings.Split(code, "\n")
 	if line < 1 || line > len(lines) {
-		return cleanErr(err)
+		return errors.New(msg)
 	}
-	msg = strings.Replace(msg, "quickjs: SyntaxError: ", "SyntaxError: ", 1)
-	src := lines[line-1]
-	if len(src) > 200 {
-		lo := max(0, column-100)
-		hi := min(len(src), lo+200)
-		src, column = "…"+src[lo:hi], column-lo+1
+	src := []rune(strings.ReplaceAll(lines[line-1], "\t", " "))
+	// QuickJS columns count UTF-16 code units, not runes or screen cells.
+	units, index := 1, 0
+	for index < len(src) && units < column {
+		units++
+		if src[index] > 0xffff {
+			units++
+		}
+		index++
 	}
-	caret := strings.Repeat(" ", max(column-1, 0)) + "^"
-	return fmt.Errorf("%s\n  %s\n  %s", msg, src, caret)
+	if units != column {
+		return fmt.Errorf("%s\n  %s", msg, string(src[:min(len(src), 200)]))
+	}
+	lo := max(0, index-100)
+	hi := min(len(src), lo+200)
+	prefix := ""
+	if lo > 0 {
+		prefix = "…"
+	}
+	width := ansi.StringWidth(prefix + string(src[lo:index]))
+	return fmt.Errorf("%s\n  %s%s\n  %s^", msg, prefix, string(src[lo:hi]), strings.Repeat(" ", width))
 }
 
 func displayValue(v Value) string {

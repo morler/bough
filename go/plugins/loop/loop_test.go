@@ -406,14 +406,24 @@ func TestSilentBlockSaysSo(t *testing.T) {
 	}
 }
 
-// The prompt must rule out async/await: goja has no event loop, and a
-// model asked for "parallel" work writes `await Promise.all(...)`,
-// which is a syntax error that kills the entire block.
+// The prompt must rule out top-level await without ruling out
+// async/Promise: the QuickJS runtime has no event loop, so a bare
+// `await` is a SyntaxError that kills the block, but async functions
+// and Promise exist. A model asked for "parallel" work still writes
+// `await Promise.all(...)` at the top level; the prompt must steer
+// it to plain synchronous calls (and background tools for real
+// asynchrony) instead.
 func TestSystemPromptRulesOutAwait(t *testing.T) {
-	for _, want := range []string{"synchronous", "await", "Promise"} {
+	for _, want := range []string{"Top-level await", "SyntaxError", "Async functions and Promises work", "no host", "synchronously"} {
 		if !strings.Contains(SystemPrompt, want) {
 			t.Fatalf("system prompt must mention %q", want)
 		}
+	}
+	if strings.Contains(SystemPrompt, "async, await and Promise are SYNTAX ERRORS") {
+		t.Fatal("system prompt must not claim async/Promise are syntax errors")
+	}
+	if strings.Contains(SystemPrompt, "It is also synchronous") {
+		t.Fatal("system prompt must not claim the runtime itself is synchronous")
 	}
 }
 

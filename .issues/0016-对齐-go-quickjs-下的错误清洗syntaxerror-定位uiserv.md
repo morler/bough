@@ -1,7 +1,7 @@
 ---
 id: 16
 title: 对齐 go-quickjs 下的错误清洗、SyntaxError 定位、UI/serve 展示与系统提示
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -14,7 +14,9 @@ relations:
     depends-on:
         - 15
 created: "2026-12-28"
-updated: "2026-12-28"
+updated: "2026-12-30"
+closed: "2026-12-30"
+change: wwronwoktpyszuzpkmylqtszkorksowt
 ---
 
 ## 目标

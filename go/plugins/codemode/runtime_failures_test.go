@@ -242,8 +242,8 @@ func TestCodemodeRuntimeDeepRecursion(t *testing.T) {
 	if err == nil {
 		t.Fatal("unbounded recursion returned no error")
 	}
-	if !strings.Contains(err.Error(), "RangeError") {
-		t.Errorf("want RangeError, got %v (after %s)", err, time.Since(start))
+	if err.Error() != "RangeError: maximum call stack size exceeded" {
+		t.Errorf("want QuickJS stack RangeError, got %v (after %s)", err, time.Since(start))
 	}
 	codemodeRuntimeNextWorks(t, cm)
 }
@@ -276,7 +276,7 @@ func TestCodemodeRuntimeInfiniteLoopTimeout(t *testing.T) {
 	cm := New(300 * time.Millisecond)
 	start := time.Now()
 	out, err := codemodeRuntimeRun(t, cm, `console.log("spin"); for(;;){}`, 10*time.Second)
-	if err == nil || !strings.Contains(err.Error(), "timeout") {
+	if err == nil || err.Error() != "codemode: timeout after 300ms" {
 		t.Fatalf("want timeout err, got %v", err)
 	}
 	if !strings.Contains(out, "spin") {
@@ -316,8 +316,8 @@ func TestCodemodeRuntimeCtxCancelStopsSpin(t *testing.T) {
 	cancel()
 	select {
 	case err := <-done:
-		if err == nil {
-			t.Fatal("cancel returned nil")
+		if !errors.Is(err, context.Canceled) || err.Error() != "codemode: cancelled" {
+			t.Fatalf("cancel = %v", err)
 		}
 	case <-time.After(3 * time.Second):
 		cm.Interrupt()

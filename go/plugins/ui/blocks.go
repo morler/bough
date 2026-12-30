@@ -155,16 +155,16 @@ func resultText(text string) string {
 	return text
 }
 
-// nativeRe is the goja stack suffix on runtime errors ("… at
-// github.com/andreylukin/bough/… (native)"): noise, stripped.
-var nativeRe = regexp.MustCompile(`(?m)\s+at github\.com/andreylukin/\S+ \(native\)$`)
-
-// goErrRe is goja's wrapper name on a Go-side error ("GoError: bash:
+// goErrRe is the wrapper name on a Go-side error ("GoError: bash:
 // exit status 1"): runtime plumbing, not something the reader did.
-var goErrRe = regexp.MustCompile(`\bGoError: `)
+// codemode still synthesizes it for Go-tool errors, and persisted
+// entries from the goja era carry it too. It only counts at the start
+// of a line (optionally behind the loop's "error: "), so a "GoError:"
+// inside a legitimate error message is left alone.
+var goErrRe = regexp.MustCompile(`(?m)^(error: )?GoError: `)
 
 func errorText(text string) string {
-	return goErrRe.ReplaceAllString(nativeRe.ReplaceAllString(text, ""), "")
+	return goErrRe.ReplaceAllString(text, "$1")
 }
 
 // bashErrRe is tools.bash's failure line ("bash: CMD: exit status 1 —

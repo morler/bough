@@ -58,6 +58,8 @@ func TestCodemodeRuntimeLoopFeedsFailures(t *testing.T) {
 		{"prints then throws", `console.log("PARTIAL"); throw new Error("late")`, "error", []string{"PARTIAL", "error: Error: late"}},
 		{"silent value", `const x = 1`, "result", []string{"printed nothing"}},
 		{"top-level await", `await 1`, "error", []string{"SyntaxError"}},
+		{"syntax caret past emoji", "var a = \"\U0001F600\"; @", "error", []string{"SyntaxError", "column 15", "^"}},
+		{"require hint", `require("fs")`, "error", []string{"ReferenceError", "require is not defined", "not Node"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

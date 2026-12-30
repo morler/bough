@@ -317,7 +317,22 @@ func (cm *CodeMode) RunCtx(ctx context.Context, code string) (out string, err er
 		runErr = cm.vm.RunJobsContext(rs.ctx)
 	}
 	if runErr != nil {
-		return rs.out.String(), withSource(code, cm.runError(rs, runErr))
+		msg := runErr.Error()
+		if strings.HasPrefix(msg, "SyntaxError: ") {
+			// Direct eval wraps parser errors as JS exceptions and drops
+			// their typed position. Check only on failure, and don't
+			// annotate a different error (e.g. from nested eval).
+			if checked := cm.vm.CheckSyntax(code); checked != nil && checked.Error() == "quickjs: "+msg {
+				return rs.out.String(), withSource(code, checked)
+			}
+		}
+		if strings.Contains(msg, "undefined is not a function") {
+			matches := toolCallPattern.FindAllStringSubmatch(code, -1)
+			if len(matches) > 0 {
+				return rs.out.String(), fmt.Errorf("TypeError: tools.%s is not a function", matches[len(matches)-1][1])
+			}
+		}
+		return rs.out.String(), cm.runError(rs, runErr)
 	}
 	value := cm.handle().wrapValue(raw)
 	value, err = cm.settle(rs, value)
