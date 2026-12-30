@@ -18,7 +18,6 @@ require (
 	github.com/charmbracelet/x/vt v0.0.0-20260902165432-6f6ad8b37b0a
 	github.com/charmbracelet/x/xpty v0.1.4
 	github.com/creack/pty v1.1.24
-	github.com/dop251/goja v0.0.0-20260903201622-f87b40ad7341
 	github.com/fizzbee-io/fizzbee/mbt/lib/go v0.0.0-20251103175550-9e0bc037e5f4
 	github.com/fsnotify/fsnotify v1.10.1
 	github.com/go-quickjs/go-quickjs v0.50.1
@@ -54,9 +53,7 @@ require (
 	github.com/dlclark/regexp2/v2 v2.7.1 // indirect
 	github.com/go-logfmt/logfmt v0.6.1 // indirect
 	github.com/go-quickjs/go-intl v0.11.0 // indirect
-	github.com/go-sourcemap/sourcemap v2.1.4+incompatible // indirect
 	github.com/google/jsonschema-go v0.4.3 // indirect
-	github.com/google/pprof v0.0.0-20260903180319-d6c3cb2f37ec // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/klauspost/compress v1.20.5 // indirect

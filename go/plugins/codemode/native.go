@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 
+	"github.com/go-quickjs/go-quickjs"
+
 	"github.com/andreylukin/bough/internal/agenttools"
 )
 
@@ -45,4 +47,33 @@ func (cm *CodeMode) nativeRunJS() agenttools.Tool {
 			return agenttools.Result{Text: out}, nil
 		},
 	}
+}
+
+// wrapValue wraps a raw quickjs value without inventing VM ownership.
+// quickjs.Value's zero value is numeric zero; Value's zero value remains
+// undefined through the codemode handle's zero check.
+func wrapValue(v quickjs.Value) Value {
+	return Value{v: v}
+}
+
+// wrapValue binds a raw value to vm. The CodeMode runtime can use this
+// method when it needs ownership checks as well as the raw value.
+func (vm *VM) wrapValue(v quickjs.Value) Value {
+	out := wrapValue(v)
+	out.vm = vm
+	return out
+}
+
+// raw returns the underlying quickjs value. A completely zero Value has no
+// runtime context; callers converting it must substitute their VM's undefined
+// rather than passing quickjs.Value{} to the engine.
+func (v Value) raw() quickjs.Value {
+	return v.v
+}
+
+// isZero distinguishes the codemode zero Value from a real JavaScript zero.
+// go-quickjs v0.50.1's Value is comparable; a runtime-backed zero has a
+// non-nil runtime and therefore does not equal quickjs.Value{}.
+func (v Value) isZero() bool {
+	return v.v == (quickjs.Value{})
 }

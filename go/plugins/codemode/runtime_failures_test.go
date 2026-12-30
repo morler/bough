@@ -2,6 +2,7 @@ package codemode
 
 import (
 	"context"
+	"errors"
 	"os"
 	"runtime"
 	"strings"
@@ -140,6 +141,98 @@ func TestCodemodeRuntimePanickingHostFn(t *testing.T) {
 	}
 }
 
+// HostFunc has a separate adapter from RegisterTool. A panic in either
+// adapter must not destroy the runtime or leave the next block unable to run.
+func TestCodemodeRuntimeHostFuncPanicThenReuse(t *testing.T) {
+	for _, mode := range []string{"run", "call"} {
+		t.Run(mode, func(t *testing.T) {
+			cm := codemodeRuntimeVM()
+			var fn Value
+			called := false
+			if err := cm.WithVM(func(_ *VM, tools *Object) error {
+				if err := tools.Set("boom", HostFunc(func([]Value) (Value, error) {
+					called = true
+					panic("host func blew up")
+				})); err != nil {
+					return err
+				}
+				fn = tools.Get("boom")
+				return nil
+			}); err != nil {
+				t.Fatal(err)
+			}
+
+			var out string
+			var err error
+			if mode == "run" {
+				out, err = codemodeRuntimeRun(t, cm, `console.log("before"); tools.boom()`, 5*time.Second)
+				if !strings.Contains(out, "before") {
+					t.Errorf("partial output lost: %q", out)
+				}
+			} else {
+				func() {
+					defer func() {
+						if r := recover(); r != nil {
+							t.Errorf("Call panicked: %v", r)
+						}
+					}()
+					_, err = cm.Call(fn)
+				}()
+			}
+			if !called {
+				t.Fatal("HostFunc was not called")
+			}
+			if err == nil {
+				t.Error("HostFunc panic was swallowed")
+			}
+			codemodeRuntimeNextWorks(t, cm)
+		})
+	}
+}
+
+func TestEvalFileInterruptLeavesVMReusable(t *testing.T) {
+	t.Parallel()
+	cm := codemodeRuntimeVM()
+	started := make(chan struct{})
+	cm.RegisterTool("started", func() { close(started) })
+	done := make(chan error, 1)
+	go func() {
+		done <- cm.WithVM(func(vm *VM, _ *Object) error {
+			return vm.EvalFile("init.js", "tools.started(); for (let end = Date.now() + 2000; Date.now() < end;) {}")
+		})
+	}()
+	select {
+	case <-started:
+	case <-time.After(2 * time.Second):
+		t.Fatal("file did not start")
+	}
+	cm.Interrupt()
+	select {
+	case err := <-done:
+		if err == nil || !strings.Contains(err.Error(), "cancelled") {
+			t.Fatalf("EvalFile error = %v, want cancellation", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("file ignored interrupt")
+	}
+	codemodeRuntimeNextWorks(t, cm)
+}
+
+func TestEvalFileContextDeadlineDoesNotInterruptNextRun(t *testing.T) {
+	t.Parallel()
+	cm := codemodeRuntimeVM()
+	cause := errors.New("init file timed out")
+	ctx, cancel := context.WithTimeoutCause(context.Background(), 30*time.Millisecond, cause)
+	defer cancel()
+	err := cm.WithVM(func(vm *VM, _ *Object) error {
+		return vm.EvalFileContext(ctx, "init.js", "for (let end = Date.now() + 1000; Date.now() < end;) {}")
+	})
+	if !errors.Is(err, cause) {
+		t.Fatalf("EvalFileContext error = %v, want %v", err, cause)
+	}
+	codemodeRuntimeNextWorks(t, cm)
+}
+
 // Unbounded recursion should be a fast RangeError, not a 30 s spin that
 // grows the heap until the timeout interrupts it.
 func TestCodemodeRuntimeDeepRecursion(t *testing.T) {
@@ -156,7 +249,6 @@ func TestCodemodeRuntimeDeepRecursion(t *testing.T) {
 }
 
 func TestCodemodeRuntimePanicCatchableInJS(t *testing.T) {
-	codemodeRuntimeKnown(t, "a panicking Go tool is not a JS exception: RunCtx recovers it as the whole block's error, so try/catch cannot catch it")
 	cm := codemodeRuntimeVM()
 	cm.RegisterTool("boom", func() (string, error) { panic("host blew up") })
 	out, err := codemodeRuntimeRun(t, cm, `try { tools.boom() } catch (e) { console.log("caught") }`, 5*time.Second)

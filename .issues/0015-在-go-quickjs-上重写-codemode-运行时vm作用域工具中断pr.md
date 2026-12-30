@@ -1,7 +1,7 @@
 ---
 id: 15
 title: 在 go-quickjs 上重写 codemode 运行时（VM/作用域/工具/中断/Promise/display）
-status: open
+status: closed
 priority: high
 labels:
     - feature
@@ -14,7 +14,9 @@ relations:
     depends-on:
         - 14
 created: "2026-12-28"
-updated: "2026-12-28"
+updated: "2026-12-30"
+closed: "2026-12-30"
+change: mwzypvoqxokrlwulsuskorposrkmlqln
 ---
 
 ## 目标
@@ -44,3 +46,7 @@ updated: "2026-12-28"
 - go test -race ./plugins/codemode ./plugins/loop ./plugins/workers ./plugins/ask ./plugins/tools ./plugins/hooks 通过。
 - 行为：无限循环超时/取消、中断后复用、嵌套 Run、Park、坏参数、host panic（不杀会话）、Promise rejection、nodeHint、深递归、console 输出与之前等价或明确记录修正。
 - go vet ./... 干净。
+
+## Note 2026-12-30
+
+codemode 已切换为 go-quickjs 解释器，保留 Go API。递归上限 8192，未启用 JIT 或内存上限。零 Value 表示 undefined；FromGo 的 []byte 按 QuickJS 转为数字数组，普通工具直接返回 []byte 时仍显示为文本；BigInt 采用 QuickJS 解码表示。宿主普通 panic 可捕获且 VM 可复用；上游引擎自身不可恢复的故障会关闭 runtime，不自动重放工具注册或用户 JS。Park 时保持工具注册与 init.js 热载入，拒绝第二个交互脚本进入。#16 继续处理错误展示，#17 继续处理 initjs/mcp。

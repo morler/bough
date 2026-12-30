@@ -2,10 +2,39 @@ package codemode
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 )
+
+// The public Value API uses undefined for its zero value. That convention
+// must survive both object conversion and a HostFunc's return value; an
+// engine whose zero Value is numeric zero must not leak it through either.
+func TestZeroValueAndHostFuncZeroAreUndefined(t *testing.T) {
+	cm := New(5 * time.Second)
+	var zero Value
+	if !zero.IsUndefined() {
+		t.Fatal("zero Value is not undefined")
+	}
+	if err := cm.WithVM(func(_ *VM, tools *Object) error {
+		if err := tools.Set("zero", zero); err != nil {
+			return err
+		}
+		return tools.Set("zeroFromHost", HostFunc(func([]Value) (Value, error) {
+			return Value{}, nil
+		}))
+	}); err != nil {
+		t.Fatal(err)
+	}
+	out, err := cm.Run(`[tools.zero === undefined, tools.zeroFromHost() === undefined, tools.missing === undefined].join(",")`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "true,true,true" {
+		t.Fatalf("undefined values = %q, want %q", out, "true,true,true")
+	}
+}
 
 func TestWithVMStoresCallableForLater(t *testing.T) {
 	t.Parallel()
@@ -426,6 +455,9 @@ func TestParkedRunFreesTheVM(t *testing.T) {
 		defer cm.Park()()
 		close(entered)
 		<-release
+		if _, err := cm.Run("42"); err == nil || !strings.Contains(err.Error(), "waiting for a host tool") {
+			return "", fmt.Errorf("second script entered its own parked VM: %v", err)
+		}
 		return "released", nil
 	})
 	cm.RegisterTool("old", func() (string, error) { return "old", nil })
@@ -454,6 +486,9 @@ func TestParkedRunFreesTheVM(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("RegisterTool/WithVM waited on the parked Run")
+	}
+	if _, err := cm.Run("42"); err == nil || !strings.Contains(err.Error(), "waiting for a host tool") {
+		t.Errorf("second script entered a parked VM: %v", err)
 	}
 	close(release)
 	if out := <-done; out != "before\nreleased fresh" {

@@ -643,14 +643,10 @@ func sameFile(files []string, path string) bool {
 
 // runFile executes one init file under its own interrupt timeout.
 func runFile(vm *codemode.VM, path, body string) error {
-	timer := time.AfterFunc(initTimeout, func() {
-		vm.Interrupt("init-js: timeout after " + initTimeout.String())
-	})
-	defer func() {
-		timer.Stop()
-		vm.ClearInterrupt()
-	}()
-	if err := vm.EvalFile(path, body); err != nil {
+	ctx, cancel := context.WithTimeoutCause(context.Background(), initTimeout,
+		fmt.Errorf("init-js: timeout after %s", initTimeout))
+	defer cancel()
+	if err := vm.EvalFileContext(ctx, path, body); err != nil {
 		return fmt.Errorf("init-js: %s: %w", path, err)
 	}
 	return nil
