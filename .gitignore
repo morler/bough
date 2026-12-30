@@ -49,3 +49,4 @@ go/internal/serve/web/types/
 bench/evolve/iterations/
 bench/evolve/state.json
 .mobbin/
+.opencode
