@@ -59,7 +59,7 @@ func TestSyntaxErrorIsNoticeNotApplyError(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(home, ".bough"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(home, ".bough", "init.js"), []byte("bough.setup({\n"), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(home, ".bough", "init.js"), []byte("// first line\nconst a = ;\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	ctx := kernel.NewContext()
@@ -69,8 +69,8 @@ func TestSyntaxErrorIsNoticeNotApplyError(t *testing.T) {
 		t.Fatalf("Apply = %v, want nil (error as notice)", err)
 	}
 	n, err := kernel.Get[string](ctx, "notice")
-	if err != nil || !strings.Contains(n, "init.js") || !strings.Contains(n, "SyntaxError") {
-		t.Fatalf("notice = %q, %v; want a SyntaxError naming init.js", n, err)
+	if err != nil || !strings.Contains(n, "SyntaxError") || !strings.Contains(n, "init.js:2:11") {
+		t.Fatalf("notice = %q, %v; want a SyntaxError naming init.js and its position", n, err)
 	}
 }
 
@@ -107,6 +107,34 @@ func TestBadStyleFailsApply(t *testing.T) {
 	_, _, err := apply(t, "", `bough.setup({ui: {theme: {user: "reddish"}}})`)
 	if err == nil || !strings.Contains(err.Error(), "reddish") {
 		t.Fatalf("want bad-style error, got %v", err)
+	}
+}
+
+func TestUnmountRemovesInitBindings(t *testing.T) {
+	ctx, cm, err := apply(t, "", `
+bough.tool("initOnly", () => "tool");
+bough.command("init-only", "", "init command", () => "command");
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reg, err := kernel.Get[*commands.Registry](ctx, "commands")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := reg.Run("init-only", ""); err != nil || got != "command" {
+		t.Fatalf("command before unmount = %q, %v", got, err)
+	}
+	probe := `JSON.stringify([Object.hasOwn(globalThis, "bough"), typeof tools.initOnly])`
+	if got, err := cm.Run(probe); err != nil || got != `[true,"function"]` {
+		t.Fatalf("bindings before unmount = %q, %v", got, err)
+	}
+	ctx.Unmount()
+	if got, err := cm.Run(probe); err != nil || got != `[false,"undefined"]` {
+		t.Fatalf("bindings after unmount = %q, %v", got, err)
+	}
+	if _, err := reg.Run("init-only", ""); err == nil {
+		t.Fatal("init command survived unmount")
 	}
 }
 

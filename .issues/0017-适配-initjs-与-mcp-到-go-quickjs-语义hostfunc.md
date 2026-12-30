@@ -1,7 +1,7 @@
 ---
 id: 17
 title: 适配 initjs 与 mcp 到 go-quickjs 语义（HostFunc 错误、EvalFile 超时、DeleteGlobal）
-status: open
+status: closed
 priority: medium
 labels:
     - feature
@@ -13,7 +13,9 @@ relations:
     depends-on:
         - 15
 created: "2026-12-28"
-updated: "2026-12-28"
+updated: "2026-12-30"
+closed: "2026-12-30"
+change: trtwvylzkzrvumkwuwrwvvupurvxnpts
 ---
 
 ## 目标

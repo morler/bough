@@ -104,9 +104,8 @@ func TestHostSearchDescribeCall(t *testing.T) {
 	}
 }
 
-// Code mode: tools.mcp.search, describe and the per-tool stubs run
-// inside a goja block and hand values back, including a stub the host
-// learned after mount.
+// Code mode exposes JSON-shaped return values and adds missing stubs
+// to the same tools.mcp object when the host learns about a tool.
 func TestCodeModeBinding(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	url, _ := richServer(t)
@@ -116,19 +115,22 @@ func TestCodeModeBinding(t *testing.T) {
 	ctx := kernel.NewContext()
 	ctx.Provide("codemode", cm)
 	bindCodeMode(ctx, h)
+	if out, err := cm.Run(`savedMcpServer = tools.mcp.gh; typeof savedMcpServer.issueSearch`); err != nil || out != "undefined" {
+		t.Fatalf("stub already present before discovery: %q, %v", out, err)
+	}
 	out, err := cm.Run(`
 var g = tools.mcp.gh.greet({name: "bo"});
 var hits = tools.mcp.search("issue titles", 3);
 var d = tools.mcp.describe("gh", "issue-search");
-var r = tools.mcp.gh.issueSearch({query: "x"});
+var r = savedMcpServer.issueSearch({query: "x"});
 var r2 = tools.mcp["gh"]["issue-search"]({query: "y"});
 var f = tools.mcp.call("gh", "fail", {});
-console.log(JSON.stringify([g.value, hits[0].tool, d.signature, r.value.items.length, r2.value.items[0].title, f.ok, f.error.message, tools.mcp.servers()]));
+console.log(JSON.stringify([g.ok, g.value, hits[0].tool, d.signature, r.value.items.length, r2.value.items[0].title, f.ok, f.error.message, tools.mcp.servers()]));
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := `["hi bo","issue-search","tools.mcp.gh.issueSearch({query: string, limit?: number})",2,"first y",false,"kaboom",["gh"]]`
+	want := `[true,"hi bo","issue-search","tools.mcp.gh.issueSearch({query: string, limit?: number})",2,"first y",false,"kaboom",["gh"]]`
 	if strings.TrimSpace(out) != want {
 		t.Fatalf("got  %s\nwant %s", strings.TrimSpace(out), want)
 	}
